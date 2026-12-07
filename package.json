@@ -2,7 +2,7 @@
   "name": "raspbi-pilot",
   "version": "2.0.0",
   "private": true,
-  "description": "Raspberry Pi steward: systemd units and installer for Legacy Bot and War Oracle",
+  "description": "Raspberry Pi steward: systemd units, installer and the War Oracle -> Clash Commander switch for Legacy Bot and Clash Commander",
   "scripts": {
     "test": "node --test test/*.test.js"
   },
