@@ -23,7 +23,9 @@ echo "systemctl $*" >> "$FAKE_LOG"
 case "$1" in
   is-active) test -f "$FAKE_STATE/$u.active" ;;
   is-enabled) test -f "$FAKE_STATE/$u.enabled" ;;
-  start) touch "$FAKE_STATE/$u.active" ;;
+  start) touch "$FAKE_STATE/$u.active"
+    # The fake bot writes its first heartbeat on start, unless FAKE_BOT_HB=0 (it crashes before its first poll).
+    if [ "$u" = clash-commander ] && [ "\${FAKE_BOT_HB:-1}" = 1 ] && [ -n "$FAKE_NEWDIR" ]; then echo '{}' > "$FAKE_NEWDIR/data/heartbeat.json"; fi ;;
   stop) rm -f "$FAKE_STATE/$u.active" ;;
   enable) touch "$FAKE_STATE/$u.enabled" ;;
   disable) rm -f "$FAKE_STATE/$u.enabled" ;;
@@ -37,7 +39,7 @@ case "$1 $2" in
   "git clone") for last in "$@"; do :; done; mkdir -p "$last/.git" "$last/src" ;;
   "npm run")
     case "$*" in *preflight*) exit "\${FAKE_PREFLIGHT:-0}" ;; *live-check*) exit "\${FAKE_LIVECHECK:-0}" ;; esac ;;
-  "node src/health.js") exit "\${FAKE_HEALTH:-0}" ;;
+  "node src/health.js") [ -f data/heartbeat.json ] || exit 1; exit "\${FAKE_HEALTH:-0}" ;;
   "mkdir -p") exec "$@" ;;
 esac
 exit 0
@@ -61,7 +63,7 @@ function pi({ oldRunning = true, data = { 'alerts_sent.json': '["w:120"]', 'war_
   const run = (args = [], env = {}) => {
     const r = spawnSync('bash', [slash(SCRIPT), ...args], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_LOG: slash(log), FAKE_STATE: slash(state), BOTS_DIR: slash(bots), SYSTEMD_DIR: slash(systemd), WAIT_SECONDS: '0', SETTLE_SECONDS: '0', ...env },
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_LOG: slash(log), FAKE_STATE: slash(state), FAKE_NEWDIR: slash(path.join(bots, 'Clash-Commander-Bot')), BRANCH: 'claude-forge', BOTS_DIR: slash(bots), SYSTEMD_DIR: slash(systemd), WAIT_SECONDS: '0', SETTLE_SECONDS: '0', ...env },
     });
     return { code: r.status, out: `${r.stdout}${r.stderr}` };
   };
@@ -105,7 +107,9 @@ test('switch --apply: copies (never moves) .env and data, checks first, then swa
   // copies, with the old folder left whole
   assert.equal(fs.readFileSync(path.join(p.newDir, '.env'), 'utf8'), fs.readFileSync(path.join(p.oldDir, '.env'), 'utf8'));
   assert.ok(fs.existsSync(path.join(p.oldDir, '.env')));
-  assert.deepEqual(fs.readdirSync(path.join(p.newDir, 'data')).sort(), ['alerts_sent.json', 'war_snapshot.json']);
+  // heartbeat.json is never copied; the one there now is the new bot's own, written when it started.
+  assert.deepEqual(fs.readdirSync(path.join(p.newDir, 'data')).filter((n) => n !== 'heartbeat.json').sort(), ['alerts_sent.json', 'war_snapshot.json']);
+  assert.ok(!/would copy .*heartbeat/.test(r.out) && !/copied heartbeat/.test(r.out), 'War Oracle heartbeat not copied');
   assert.deepEqual(fs.readdirSync(path.join(p.oldDir, 'data')).sort(), ['alerts_sent.json', 'heartbeat.json', 'war_snapshot.json']);
   // the unit is rendered for this Pi
   const unit = fs.readFileSync(path.join(p.systemd, 'clash-commander.service'), 'utf8');
@@ -114,7 +118,7 @@ test('switch --apply: copies (never moves) .env and data, checks first, then swa
   // order: code first, then stop, then checks, then the switch
   const c = p.calls();
   const at = (re) => c.findIndex((l) => re.test(l));
-  const order = [/git clone .*--branch gw\/clash-commander-1204 https:\/\/github.com\/PHTMGatt\/Clash-Commander-Bot.git/, /npm ci --omit=dev/, /systemctl stop war-oracle/, /npm run --silent preflight/, /npm run --silent live-check -- --tag #2PP0JC8/, /systemctl start clash-commander/, /systemctl disable war-oracle/, /node src\/health.js/].map(at);
+  const order = [/git clone .*--branch claude-forge https:\/\/github.com\/PHTMGatt\/Clash-Commander-Bot.git/, /npm ci --omit=dev/, /systemctl stop war-oracle/, /npm run --silent preflight/, /npm run --silent live-check -- --tag #2PP0JC8/, /systemctl start clash-commander/, /systemctl disable war-oracle/, /node src\/health.js/].map(at);
   assert.ok(order.every((i) => i >= 0), `missing step: ${order}`);
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'steps out of order');
 });
@@ -170,4 +174,43 @@ test('switch: unknown arguments are refused', { skip }, () => {
   const p = pi();
   assert.equal(p.run(['--aply']).code, 2);
   assert.deepEqual(p.changes(), []);
+});
+
+test('switch: refuses to run without an explicit BRANCH (no guessed default), and changes nothing', { skip }, () => {
+  for (const args of [[], ['--apply']]) {
+    const p = pi();
+    const before = p.units();
+    const r = p.run(args, { BRANCH: '' });
+    assert.equal(r.code, 2, r.out);
+    assert.match(r.out, /BRANCH is not set/);
+    assert.match(r.out, /BRANCH=claude-forge/, 'says how to pass it');
+    assert.deepEqual(p.changes(), [], 'no command with an effect was run');
+    assert.deepEqual(p.units(), before);
+    assert.ok(!fs.existsSync(p.newDir));
+  }
+  // The rollback never clones anything, so it needs no BRANCH.
+  const p = pi();
+  assert.equal(p.run(['rollback'], { BRANCH: '' }).code, 0);
+});
+
+test('switch --apply: a heartbeat left by an earlier run (rolled back minutes ago) does not count as healthy', { skip }, () => {
+  const p = pi();
+  assert.equal(p.run(['--apply']).code, 0);
+  assert.equal(p.run(['rollback', '--apply']).code, 0);
+  // The earlier run's heartbeat is 5 minutes old: fresh enough for src/health.js (limit 10 minutes).
+  const hb = path.join(p.newDir, 'data', 'heartbeat.json');
+  assert.ok(fs.existsSync(hb));
+  const old = new Date(Date.now() - 5 * 60e3);
+  fs.utimesSync(hb, old, old);
+  // This time the new bot crashes before its first poll and never writes a heartbeat.
+  const r = p.run(['--apply'], { FAKE_BOT_HB: '0' });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /did not report healthy/);
+  assert.match(r.out, /putting War Oracle back/);
+  assert.deepEqual(p.units(), ['war-oracle.active', 'war-oracle.enabled']);
+  // And when the new bot does write a fresh heartbeat, the same re-run succeeds.
+  fs.utimesSync(hb, old, old);
+  const ok = p.run(['--apply']);
+  assert.equal(ok.code, 0, ok.out);
+  assert.deepEqual(p.units(), ['clash-commander.active', 'clash-commander.enabled']);
 });

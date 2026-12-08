@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Switch the Pi from the old War Oracle service to Clash Commander, or back again.
 #
-#   sudo ./scripts/switch-to-clash-commander.sh                     # DRY RUN of the switch (changes nothing)
-#   sudo ./scripts/switch-to-clash-commander.sh --apply             # do the switch
+#   sudo BRANCH=claude-forge ./scripts/switch-to-clash-commander.sh           # DRY RUN of the switch (changes nothing)
+#   sudo BRANCH=claude-forge ./scripts/switch-to-clash-commander.sh --apply   # do the switch
 #   sudo ./scripts/switch-to-clash-commander.sh rollback            # DRY RUN of the rollback
 #   sudo ./scripts/switch-to-clash-commander.sh rollback --apply    # go back to War Oracle
 #
+# Required for the switch: BRANCH, the Clash-Commander-Bot branch to deploy. There is no default:
+#   the script refuses to guess (an old default pointed at a stale branch). The rollback needs none.
 # Optional: LIVE_TAG="#YOURTAG" also checks the real Clash API answers for that player (read-only).
 #
 # The switch:
@@ -17,15 +19,16 @@
 #      exactly as it is, for the rollback. Existing files in the new folder are never overwritten.
 #   5. installs the clash-commander unit, runs the bot's preflight and read-only live check
 #   6. only if both pass: enables and starts clash-commander, disables war-oracle, and waits for a fresh
-#      heartbeat. If anything fails after step 3, war-oracle is started again automatically.
+#      heartbeat written after that start (a heartbeat left by an earlier run never counts). If anything
+#      fails after step 3, war-oracle is started again automatically.
 #
 # Never prints .env values (it only tests that the file exists). Never deletes anything.
 #
-# Overrides (defaults shown): BOTS_USER=bots BOTS_DIR=/opt/bots BRANCH=gw/clash-commander-1204
+# Overrides (defaults shown): BOTS_USER=bots BOTS_DIR=/opt/bots
 #   REPO_URL=https://github.com/PHTMGatt/Clash-Commander-Bot.git LIVE_TAG= WAIT_SECONDS=90
 set -euo pipefail
 
-usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
 
 MODE=switch
 APPLY=0
@@ -40,7 +43,7 @@ done
 
 BOTS_USER="${BOTS_USER:-bots}"
 BOTS_DIR="${BOTS_DIR:-/opt/bots}"
-BRANCH="${BRANCH:-gw/clash-commander-1204}"
+BRANCH="${BRANCH:-}"
 REPO_URL="${REPO_URL:-https://github.com/PHTMGatt/Clash-Commander-Bot.git}"
 SYSTEMD_DIR="${SYSTEMD_DIR:-/etc/systemd/system}"
 LIVE_TAG="${LIVE_TAG:-}"
@@ -143,8 +146,16 @@ restore_on_failure() {
   exit "$code"
 }
 
+# Healthy = running, and src/health.js accepts a heartbeat written since this run started the unit.
+# Without the time check, a heartbeat left by an earlier run (e.g. rolled back a few minutes ago) is
+# still "fresh" for health.js (limit 10 minutes) and would pass for a bot that never got going.
+STARTED_AT=0
 healthy() {
-  active "$NEW_UNIT" && (cd "$NEW_DIR" && sudo -u "$BOTS_USER" node src/health.js >/dev/null 2>&1)
+  local written
+  active "$NEW_UNIT" || return 1
+  written="$(stat -c %Y "$NEW_DIR/data/heartbeat.json" 2>/dev/null)" || return 1
+  [ "$written" -ge "$STARTED_AT" ] || return 1
+  (cd "$NEW_DIR" && sudo -u "$BOTS_USER" node src/health.js >/dev/null 2>&1)
 }
 
 switch() {
@@ -212,6 +223,7 @@ switch() {
 
   step "Switch: start $NEW_UNIT, retire $OLD_UNIT from boot"
   run systemctl enable "$NEW_UNIT"
+  STARTED_AT="$(date +%s)"
   run systemctl start "$NEW_UNIT"
   [ "$APPLY" = 1 ] && STARTED_NEW=1
   if enabled "$OLD_UNIT" || [ "$APPLY" = 0 ]; then run systemctl disable "$OLD_UNIT"; fi
@@ -239,4 +251,11 @@ switch() {
   fi
 }
 
+if [ "$MODE" = switch ] && [ -z "$BRANCH" ]; then
+  printf 'BRANCH is not set. Say which Clash-Commander-Bot branch to deploy, for example:
+' >&2
+  printf '  sudo BRANCH=claude-forge %s%s
+' "$0" "$([ "$APPLY" = 1 ] && echo ' --apply')" >&2
+  exit 2
+fi
 if [ "$MODE" = rollback ]; then rollback; else switch; fi
