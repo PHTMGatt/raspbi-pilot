@@ -19,7 +19,7 @@ It does not contain bot code. Each bot lives in its own repo and runs as its **o
 
 ## Status
 
-Checked 2026-12-07 on Windows with Node 26. `npm test` passes (17/17), including the switch script against a fake Pi (fake `systemctl`/`sudo`, real file copies). `install.sh`, the switch script and the systemd units were **not** run on a real Pi yet.
+Checked 2026-12-08 on Windows with Node 26. `npm test` passes (19/19), including the switch script against a fake Pi (fake `systemctl`/`sudo`, real file copies). `install.sh`, the switch script and the systemd units were **not** run on a real Pi yet.
 
 ## What you need
 
@@ -116,19 +116,21 @@ The `.env` files are not in the archive on purpose: keep the tokens in a passwor
 War Oracle's Discord app **is** Clash Commander now (renamed 2026-12-07), so its token, `.env` names and `data/` files carry over unchanged. `scripts/switch-to-clash-commander.sh` does the move. It is a **dry run unless you add `--apply`**, it never deletes or moves anything, and it never prints `.env` values.
 
 ```bash
-cd ~/raspbi-pilot && git fetch origin && git checkout gw/clash-commander-switch-1207 && git pull --ff-only origin gw/clash-commander-switch-1207
-sudo ./scripts/switch-to-clash-commander.sh                       # 1. dry run: shows every step, changes nothing
-sudo LIVE_TAG="#YOURTAG" ./scripts/switch-to-clash-commander.sh --apply   # 2. the switch
+cd ~/raspbi-pilot && git fetch origin && git checkout claude-forge && git pull --ff-only origin claude-forge
+sudo BRANCH=claude-forge ./scripts/switch-to-clash-commander.sh                       # 1. dry run: shows every step, changes nothing
+sudo BRANCH=claude-forge LIVE_TAG="#YOURTAG" ./scripts/switch-to-clash-commander.sh --apply   # 2. the switch
 sudo ./scripts/switch-to-clash-commander.sh rollback --apply      # back to War Oracle, any time
 ```
 
 What `--apply` does, in order:
 
-1. Clones `Clash-Commander-Bot` (branch `gw/clash-commander-1204`, override with `BRANCH=`) into `/opt/bots/Clash-Commander-Bot` and runs `npm ci --omit=dev`. War Oracle keeps running meanwhile.
+`BRANCH` (the Clash-Commander-Bot branch to deploy) is required for the switch and has no default: without it the script stops before doing anything (exit code 2) instead of guessing. The rollback does not need it.
+
+1. Clones `Clash-Commander-Bot` (branch `BRANCH`) into `/opt/bots/Clash-Commander-Bot` and runs `npm ci --omit=dev`. War Oracle keeps running meanwhile.
 2. Stops `war-oracle`.
 3. **Copies** `/opt/bots/War-Oracle-Bot/.env` (mode 600) and `data/*.json` into the new folder. The old folder is left exactly as it is. Files already in the new folder are never overwritten.
 4. Installs the `clash-commander` unit, then runs the bot's `npm run preflight` and the read-only `npm run live-check` (with `LIVE_TAG`, it also checks the real Clash API answers for that player).
-5. Only if both pass: enables and starts `clash-commander`, disables `war-oracle`, and waits up to 90 s for the first heartbeat.
+5. Only if both pass: enables and starts `clash-commander`, disables `war-oracle`, and waits up to 90 s for the first heartbeat written after that start. A heartbeat left in `data/` by an earlier attempt (for example one rolled back a few minutes ago) never counts.
 
 If any step after 2 fails, the script starts War Oracle again by itself and stops. `rollback --apply` stops and disables `clash-commander` and enables and starts `war-oracle`; the Clash Commander folder and unit stay for another try.
 
