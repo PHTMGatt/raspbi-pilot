@@ -252,10 +252,8 @@ switch() {
 }
 
 if [ "$MODE" = switch ] && [ -z "$BRANCH" ]; then
-  printf 'BRANCH is not set. Say which Clash-Commander-Bot branch to deploy, for example:
-' >&2
-  printf '  sudo BRANCH=claude-forge %s%s
-' "$0" "$([ "$APPLY" = 1 ] && echo ' --apply')" >&2
+  printf 'BRANCH is not set. Say which Clash-Commander-Bot branch to deploy, for example:\n' >&2
+  printf '  sudo BRANCH=claude-forge %s%s\n' "$0" "$([ "$APPLY" = 1 ] && echo ' --apply')" >&2
   exit 2
 fi
 if [ "$MODE" = rollback ]; then rollback; else switch; fi
