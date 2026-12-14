@@ -20,7 +20,7 @@
 #   5. installs the clash-commander unit, runs the bot's preflight and read-only live check
 #   6. only if both pass: enables and starts clash-commander, disables war-oracle, and waits for a fresh
 #      heartbeat written after that start (a heartbeat left by an earlier run never counts). If anything
-#      fails after step 3, war-oracle is started again automatically.
+#      fails from step 3 on, war-oracle is put back as it was: running or not, on boot or not.
 #
 # Never prints .env values (it only tests that the file exists). Never deletes anything.
 #
@@ -127,34 +127,41 @@ rollback() {
 }
 
 # ---------------------------------------------------------------- switch
-STOPPED_OLD=0
+OLD_WAS_RUNNING=0
+OLD_WAS_ENABLED=0
 SWITCHED=0
 STARTED_NEW=0
-# If anything fails after War Oracle was stopped, put War Oracle back (it was running before).
+# If anything fails once War Oracle may have been touched, put it back the way it was.
 restore_on_failure() {
   local code=$?
-  if [ "$code" -ne 0 ] && [ "$APPLY" = 1 ] && [ "$STOPPED_OLD" = 1 ] && [ "$SWITCHED" = 0 ]; then
-    printf '\nSomething failed after War Oracle was stopped: putting War Oracle back.\n' >&2
+  if [ "$code" -ne 0 ] && [ "$SWITCHED" = 0 ]; then
+    printf '\nSomething failed during the switch: putting War Oracle back.\n' >&2
     if [ "$STARTED_NEW" = 1 ]; then
       systemctl stop "$NEW_UNIT" || true
       systemctl disable "$NEW_UNIT" >/dev/null 2>&1 || true
     fi
-    systemctl enable "$OLD_UNIT" >/dev/null 2>&1 || true
-    systemctl start "$OLD_UNIT" || true
-    printf 'War Oracle: %s. Nothing was deleted. Read the lines above, fix, and run the switch again.\n' "$(active "$OLD_UNIT" && echo running || echo 'NOT running, check: journalctl -u war-oracle -n 40')" >&2
+    if [ "$OLD_WAS_ENABLED" = 1 ]; then systemctl enable "$OLD_UNIT" >/dev/null 2>&1 || true; fi
+    if [ "$OLD_WAS_RUNNING" = 1 ]; then
+      systemctl start "$OLD_UNIT" || true
+      active "$OLD_UNIT" || printf 'War Oracle did NOT start, check: journalctl -u war-oracle -n 40\n' >&2
+    fi
+    printf '%s. Nothing was deleted. Read the lines above, fix, and run the switch again.\n' "$(state_of "$OLD_UNIT")" >&2
   fi
   exit "$code"
 }
 
 # Healthy = running, and src/health.js accepts a heartbeat written since this run started the unit.
-# Without the time check, a heartbeat left by an earlier run (e.g. rolled back a few minutes ago) is
+# Without that check, a heartbeat left by an earlier run (e.g. rolled back a few minutes ago) is
 # still "fresh" for health.js (limit 10 minutes) and would pass for a bot that never got going.
-STARTED_AT=0
+# The file's full timestamp is compared with the one taken just before the start, so even a
+# heartbeat from the same second is told apart.
+HEARTBEAT_BEFORE=
+heartbeat_time() { stat -c %y "$NEW_DIR/data/heartbeat.json" 2>/dev/null; }
 healthy() {
   local written
   active "$NEW_UNIT" || return 1
-  written="$(stat -c %Y "$NEW_DIR/data/heartbeat.json" 2>/dev/null)" || return 1
-  [ "$written" -ge "$STARTED_AT" ] || return 1
+  written="$(heartbeat_time)" || return 1
+  [ "$written" != "$HEARTBEAT_BEFORE" ] || return 1
   (cd "$NEW_DIR" && sudo -u "$BOTS_USER" node src/health.js >/dev/null 2>&1)
 }
 
@@ -182,10 +189,13 @@ switch() {
   in_bot mkdir -p data
 
   step "Stop War Oracle (its folder is left exactly as it is)"
-  if active "$OLD_UNIT"; then
+  if [ "$APPLY" = 1 ]; then
+    if active "$OLD_UNIT"; then OLD_WAS_RUNNING=1; fi
+    if enabled "$OLD_UNIT"; then OLD_WAS_ENABLED=1; fi
     trap restore_on_failure EXIT
+  fi
+  if active "$OLD_UNIT"; then
     run systemctl stop "$OLD_UNIT"
-    [ "$APPLY" = 1 ] && STOPPED_OLD=1
   else
     say "$OLD_UNIT is not running"
   fi
@@ -224,7 +234,7 @@ switch() {
   step "Switch: start $NEW_UNIT, retire $OLD_UNIT from boot"
   run systemctl enable "$NEW_UNIT"
   [ "$APPLY" = 1 ] && STARTED_NEW=1
-  STARTED_AT="$(date +%s)"
+  HEARTBEAT_BEFORE="$(heartbeat_time || true)"
   run systemctl start "$NEW_UNIT"
   if enabled "$OLD_UNIT" || [ "$APPLY" = 0 ]; then run systemctl disable "$OLD_UNIT"; fi
 

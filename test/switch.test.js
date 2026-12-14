@@ -15,6 +15,7 @@ const FAKE_SECRET = ['fake', 'discord', 'value', 'for', 'tests'].join('.'); // n
 const slash = (p) => p.replace(/\\/g, '/');
 
 const FAKES = {
+  date: '#!/bin/sh\n[ -n "$FAKE_NOW" ] && { echo "$FAKE_NOW"; exit 0; }\nexec /bin/date "$@"\n',
   id: '#!/bin/sh\necho 0\n',
   chown: '#!/bin/sh\necho "chown $*" >> "$FAKE_LOG"\n',
   systemctl: `#!/bin/sh
@@ -213,4 +214,25 @@ test('switch --apply: a heartbeat left by an earlier run (rolled back minutes ag
   const ok = p.run(['--apply']);
   assert.equal(ok.code, 0, ok.out);
   assert.deepEqual(p.units(), ['clash-commander.active', 'clash-commander.enabled']);
+});
+
+test('switch --apply: War Oracle stopped but starting on boot is put back that way when the switch fails', { skip }, () => {
+  const p = pi({ oldRunning: false });
+  fs.writeFileSync(path.join(p.dir, 'state', 'war-oracle.enabled'), '');
+  const r = p.run(['--apply'], { FAKE_HEALTH: '1' });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /putting War Oracle back/);
+  assert.deepEqual(p.units(), ['war-oracle.enabled']);
+});
+
+test('switch --apply: an earlier heartbeat from the same second as the start does not count', { skip }, () => {
+  const p = pi();
+  assert.equal(p.run(['--apply']).code, 0);
+  assert.equal(p.run(['rollback', '--apply']).code, 0);
+  const second = Math.floor(Date.now() / 1000);
+  fs.utimesSync(path.join(p.newDir, 'data', 'heartbeat.json'), second + 0.1, second + 0.1);
+  const r = p.run(['--apply'], { FAKE_BOT_HB: '0', FAKE_NOW: String(second) });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /did not report healthy/);
+  assert.deepEqual(p.units(), ['war-oracle.active', 'war-oracle.enabled']);
 });

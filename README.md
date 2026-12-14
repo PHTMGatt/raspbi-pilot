@@ -135,7 +135,7 @@ What `--apply` does, in order:
 4. Installs the `clash-commander` unit, then runs the bot's `npm run preflight` and the read-only `npm run live-check` (with `LIVE_TAG`, it also checks the real Clash API answers for that player).
 5. Only if both pass: enables and starts `clash-commander`, disables `war-oracle`, and waits up to 90 s for the first heartbeat written after that start. A heartbeat left in `data/` by an earlier attempt (for example one rolled back a few minutes ago) never counts.
 
-If any step after 2 fails, the script starts War Oracle again by itself and stops. `rollback --apply` stops and disables `clash-commander` and enables and starts `war-oracle`; the Clash Commander folder and unit stay for another try.
+If any step from 2 on fails, the script puts War Oracle back the way it was (running or not, starting on boot or not) and stops. `rollback --apply` stops and disables `clash-commander` and enables and starts `war-oracle`; the Clash Commander folder and unit stay for another try.
 
 Switch outside a war's battle day if you can: the old War Oracle on `main` kept its sent alerts in memory only, so a war that is already running can get one repeated alert after the switch.
 
