@@ -1,0 +1,36 @@
+[Unit]
+Description=Clash Commander Discord Bot (Clash of Clans player companion, war alerts, channel tools)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# @BOTS_USER@ and @BOTS_DIR@ are filled in by install.sh / scripts/switch-to-clash-commander.sh
+User=@BOTS_USER@
+WorkingDirectory=@BOTS_DIR@/Clash-Commander-Bot
+EnvironmentFile=@BOTS_DIR@/Clash-Commander-Bot/.env
+Environment=NODE_ENV=production
+# Small heap cap so a leak fails fast instead of swapping the Pi.
+ExecStart=/usr/bin/node --max-old-space-size=96 src/index.js
+Restart=always
+RestartSec=10
+# Exit 78 = configuration problem (missing/refused token, or another copy on the same data folder):
+# restarting cannot fix it, so don't loop. Fix .env, then: sudo systemctl restart clash-commander
+RestartPreventExitStatus=78
+# Stop/reboot: SIGTERM, the bot finishes its current pass and logs out (max ~12s), then SIGKILL.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+MemoryMax=192M
+CPUQuota=50%
+# Hardening: the bot only needs its own data folder and outbound network
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+# If you ever set DATA_DIR in the .env, add that folder here too (a space-separated list), or the bot cannot save.
+ReadWritePaths=@BOTS_DIR@/Clash-Commander-Bot/data
+
+[Install]
+WantedBy=multi-user.target

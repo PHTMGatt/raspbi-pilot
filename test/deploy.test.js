@@ -7,12 +7,12 @@ const { spawnSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
-const units = ['legacy-bot', 'war-oracle'];
+const units = ['legacy-bot', 'clash-commander'];
 
 test('each unit has the sections and hardening it needs', () => {
   for (const u of units) {
     const t = read(`systemd/${u}.service`);
-    for (const must of ['[Unit]', '[Service]', '[Install]', 'Restart=always', 'NoNewPrivileges=true', 'ProtectSystem=strict', 'EnvironmentFile=@BOTS_DIR@', 'User=@BOTS_USER@', 'ExecStart=/usr/bin/node src/index.js']) {
+    for (const must of ['[Unit]', '[Service]', '[Install]', 'Restart=always', 'NoNewPrivileges=true', 'ProtectSystem=strict', 'EnvironmentFile=@BOTS_DIR@', 'User=@BOTS_USER@', 'ExecStart=/usr/bin/node ', ' src/index.js']) {
       assert.ok(t.includes(must), `${u}: missing ${must}`);
     }
     assert.ok(!/(token|secret|key)\s*=\s*\S/i.test(t.replace(/EnvironmentFile=.*/g, '')), `${u}: looks like it holds a secret`);
@@ -28,12 +28,12 @@ test('install.sh deploys both units and passes a bash syntax check', () => {
   assert.equal(r.status, 0, r.stderr);
 });
 
-const envFiles = { 'legacy-bot': 'env/legacy-bot.env.example', 'war-oracle': 'env/war-oracle.env.example' };
+const envFiles = { 'legacy-bot': 'env/legacy-bot.env.example', 'clash-commander': 'env/clash-commander.env.example' };
 const needs = {
   'legacy-bot': ['DISCORD_TOKEN', 'GITHUB_WEBHOOK_SECRET'],
-  'war-oracle': ['DISCORD_TOKEN', 'COC_TOKEN', 'CLAN_TAG', 'WAR_ALERTS_CHANNEL_ID'],
+  'clash-commander': ['DISCORD_TOKEN', 'COC_TOKEN', 'CLAN_TAG', 'WAR_ALERTS_CHANNEL_ID'],
 };
-const foreign = { 'legacy-bot': ['COC_TOKEN', 'CLAN_TAG', 'WAR_ALERTS_CHANNEL_ID', 'POLL_SECONDS'], 'war-oracle': ['GITHUB_WEBHOOK_SECRET', 'OPENAI_API_KEY', 'PORT'] };
+const foreign = { 'legacy-bot': ['COC_TOKEN', 'CLAN_TAG', 'WAR_ALERTS_CHANNEL_ID', 'POLL_SECONDS'], 'clash-commander': ['GITHUB_WEBHOOK_SECRET', 'OPENAI_API_KEY', 'PORT'] };
 const active = (file) => (read(file).match(/^[A-Z][A-Z0-9_]*=.*$/gm) || []).map((l) => [l, l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]);
 
 test('env templates list names only (no values)', () => {
@@ -66,4 +66,14 @@ test('install.sh copies each unit its own template, and the units explain DATA_D
 
 test('the Legacy template tells you about the Message Content intent', () => {
   assert.match(read(envFiles['legacy-bot']), /Message Content Intent/);
+});
+
+test('the War Oracle service is renamed: install.sh deploys Clash Commander and no war-oracle unit or template is left', () => {
+  const sh = read('install.sh');
+  assert.ok(/^deploy Clash-Commander-Bot clash-commander /m.test(sh));
+  assert.ok(!/^deploy War-Oracle-Bot/m.test(sh));
+  assert.ok(!fs.existsSync(path.join(root, 'systemd', 'war-oracle.service')));
+  assert.ok(!fs.existsSync(path.join(root, 'env', 'war-oracle.env.example')));
+  const unit = read('systemd/clash-commander.service');
+  for (const must of ['RestartPreventExitStatus=78', 'KillSignal=SIGTERM', 'TimeoutStopSec=', 'MemoryMax=', 'ReadWritePaths=@BOTS_DIR@/Clash-Commander-Bot/data']) assert.ok(unit.includes(must), `clash-commander: missing ${must}`);
 });
