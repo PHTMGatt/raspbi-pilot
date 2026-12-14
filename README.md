@@ -119,9 +119,9 @@ The `.env` files are not in the archive on purpose: keep the tokens in a passwor
 War Oracle's Discord app **is** Clash Commander now (renamed 2026-12-07), so its token, `.env` names and `data/` files carry over unchanged. `scripts/switch-to-clash-commander.sh` does the move. It is a **dry run unless you add `--apply`**, it never deletes or moves anything, and it never prints `.env` values.
 
 ```bash
-cd ~/raspbi-pilot && git fetch origin && git checkout claude-forge && git pull --ff-only origin claude-forge
-sudo BRANCH=claude-forge ./scripts/switch-to-clash-commander.sh                       # 1. dry run: shows every step, changes nothing
-sudo BRANCH=claude-forge LIVE_TAG="#YOURTAG" ./scripts/switch-to-clash-commander.sh --apply   # 2. the switch
+cd ~/raspbi-pilot && git fetch origin && git checkout main && git pull --ff-only origin main
+sudo BRANCH=main ./scripts/switch-to-clash-commander.sh                       # 1. dry run: shows every step, changes nothing
+sudo BRANCH=main LIVE_TAG="#YOURTAG" ./scripts/switch-to-clash-commander.sh --apply   # 2. the switch
 sudo ./scripts/switch-to-clash-commander.sh rollback --apply      # back to War Oracle, any time
 ```
 

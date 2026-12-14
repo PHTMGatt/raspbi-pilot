@@ -183,7 +183,7 @@ test('switch: refuses to run without an explicit BRANCH (no guessed default), an
     const r = p.run(args, { BRANCH: '' });
     assert.equal(r.code, 2, r.out);
     assert.match(r.out, /BRANCH is not set/);
-    assert.match(r.out, /BRANCH=claude-forge/, 'says how to pass it');
+    assert.match(r.out, /BRANCH=main/, 'says how to pass it');
     assert.deepEqual(p.changes(), [], 'no command with an effect was run');
     assert.deepEqual(p.units(), before);
     assert.ok(!fs.existsSync(p.newDir));

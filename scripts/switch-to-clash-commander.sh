@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Switch the Pi from the old War Oracle service to Clash Commander, or back again.
 #
-#   sudo BRANCH=claude-forge ./scripts/switch-to-clash-commander.sh           # DRY RUN of the switch (changes nothing)
-#   sudo BRANCH=claude-forge ./scripts/switch-to-clash-commander.sh --apply   # do the switch
+#   sudo BRANCH=main ./scripts/switch-to-clash-commander.sh           # DRY RUN of the switch (changes nothing)
+#   sudo BRANCH=main ./scripts/switch-to-clash-commander.sh --apply   # do the switch
 #   sudo ./scripts/switch-to-clash-commander.sh rollback            # DRY RUN of the rollback
 #   sudo ./scripts/switch-to-clash-commander.sh rollback --apply    # go back to War Oracle
 #
@@ -223,9 +223,9 @@ switch() {
 
   step "Switch: start $NEW_UNIT, retire $OLD_UNIT from boot"
   run systemctl enable "$NEW_UNIT"
+  [ "$APPLY" = 1 ] && STARTED_NEW=1
   STARTED_AT="$(date +%s)"
   run systemctl start "$NEW_UNIT"
-  [ "$APPLY" = 1 ] && STARTED_NEW=1
   if enabled "$OLD_UNIT" || [ "$APPLY" = 0 ]; then run systemctl disable "$OLD_UNIT"; fi
 
   if [ "$APPLY" = 1 ]; then
@@ -247,13 +247,13 @@ switch() {
     say "Clash Commander is live. Logs: journalctl -u $NEW_UNIT -f"
     say "Go back any time:  sudo $0 rollback --apply   ($OLD_DIR was not touched)"
   else
-    say "Dry run finished: nothing was changed. To switch for real: sudo $0 --apply"
+    say "Dry run finished: nothing was changed. To switch for real: sudo BRANCH=$BRANCH $0 --apply"
   fi
 }
 
 if [ "$MODE" = switch ] && [ -z "$BRANCH" ]; then
   printf 'BRANCH is not set. Say which Clash-Commander-Bot branch to deploy, for example:\n' >&2
-  printf '  sudo BRANCH=claude-forge %s%s\n' "$0" "$([ "$APPLY" = 1 ] && echo ' --apply')" >&2
+  printf '  sudo BRANCH=main %s%s\n' "$0" "$([ "$APPLY" = 1 ] && echo ' --apply')" >&2
   exit 2
 fi
 if [ "$MODE" = rollback ]; then rollback; else switch; fi
