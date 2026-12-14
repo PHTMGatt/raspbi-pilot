@@ -4,22 +4,25 @@
 
 ![raspbi-pilot](docs/screenshot.png)
 
-**raspbi-pilot** is the Raspberry Pi steward: the systemd units and one installer that keep Bryen's Discord bots running on an always-on Pi.
+Two Discord bots, one Raspberry Pi: an installer and locked-down systemd services that keep both bots running, each on its own, after a crash or a reboot.
 
-It does not contain bot code. Each bot lives in its own repo and runs as its **own service**, so one crash never takes the other down.
+Solo project by Bryen Gatt, in Bash and systemd, with Node.js tests. It is a set of scripts, so there is no live site.
 
 | Service | Repo | What it is |
 | --- | --- | --- |
 | `legacy-bot` | [Discord-Legacy-Bot](https://github.com/PHTMGatt/Discord-Legacy-Bot) | Commit formatter + GitHub push alerts |
 | `clash-commander` | [Clash-Commander-Bot](https://github.com/PHTMGatt/Clash-Commander-Bot) | Clash of Clans player companion, war alerts + channel tools (was War Oracle) |
 
-> This replaces the old single-process launcher, which could not run (it required files that were never in the repo) and launched two bots that are now merged into these two.
+**The ideas worth a look**
 
----
+- **One service per bot**, so a crash in one never takes the other down. The bot code stays in its own repo.
+- **Least privilege:** a user with no login shell, a read-only file system except each bot's `data/` folder, and no way to gain new privileges ([`systemd/`](systemd)).
+- **Secrets stay on the Pi:** the installer creates empty `.env` files that only the service user can read. It never asks for a token or prints one.
+- **A switch that undoes itself:** [`switch-to-clash-commander.sh`](scripts/switch-to-clash-commander.sh) is a dry run by default, and starts the old bot again if any check fails.
 
 ## Status
 
-Checked 2026-12-08 on Windows with Node 26. `npm test` passes (19/19), including the switch script against a fake Pi (fake `systemctl`/`sudo`, real file copies). `install.sh`, the switch script and the systemd units were **not** run on a real Pi yet.
+**Not yet run on a real Pi.** `npm test` checks the installer's syntax and the unit files, and runs the switch script for real against a fake Pi (stand-ins for `systemctl` and `sudo`, real file copies), including failed switches and the rollback.
 
 ## What you need
 
@@ -53,7 +56,7 @@ Then:
 ```bash
 sudo -u bots nano /opt/bots/Discord-Legacy-Bot/.env   # tokens go here, nowhere else
 sudo -u bots nano /opt/bots/Clash-Commander-Bot/.env
-(cd /opt/bots/Clash-Commander-Bot && sudo -u bots npm run preflight)   # READY before you start
+(cd /opt/bots/Clash-Commander-Bot && sudo -u bots npm run preflight)   # READY before you start (Clash Commander 3.3 and newer)
 sudo systemctl start legacy-bot clash-commander
 journalctl -u legacy-bot -u clash-commander -f
 ```
@@ -122,9 +125,9 @@ sudo BRANCH=claude-forge LIVE_TAG="#YOURTAG" ./scripts/switch-to-clash-commander
 sudo ./scripts/switch-to-clash-commander.sh rollback --apply      # back to War Oracle, any time
 ```
 
-What `--apply` does, in order:
-
 `BRANCH` (the Clash-Commander-Bot branch to deploy) is required for the switch and has no default: without it the script stops before doing anything (exit code 2) instead of guessing. The rollback does not need it.
+
+What `--apply` does, in order:
 
 1. Clones `Clash-Commander-Bot` (branch `BRANCH`) into `/opt/bots/Clash-Commander-Bot` and runs `npm ci --omit=dev`. War Oracle keeps running meanwhile.
 2. Stops `war-oracle`.
@@ -142,12 +145,8 @@ Legacy Bot receives GitHub webhooks on port 3000 (`/github`). From a home networ
 
 ## Not here yet (plan)
 
-Heartbeat and monitoring, Mongo backups, wake-on-LAN for the PC, a job queue and a read-only dashboard are planned as later steps, each one approved separately.
+Heartbeat and monitoring, Mongo backups, wake-on-LAN for the PC, a job queue and a read-only dashboard are planned as later steps.
 
 ## CI
 
-Every PR and `claude-forge` push runs tests, `npm audit`, a gitleaks secrets scan and a config check (the same DELTA gates as the bots). `npm test` checks the unit files, `install.sh` syntax and that `env.example` holds no values.
-
----
-
-Private / internal use.
+Every pull request runs the tests, `npm audit`, a gitleaks secret scan and a config check. The tests also make sure the files in `env/` hold no values.
